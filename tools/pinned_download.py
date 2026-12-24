@@ -7,10 +7,41 @@ import os
 import re
 import socket
 import ssl
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+
+def _say(message):
+    """Write one ASCII status line; stay silent when stdout is unavailable."""
+    stream = getattr(sys, 'stdout', None)
+    if stream is None:
+        return
+    try:
+        stream.write(message + '\n')
+        stream.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def _ascii_progress(done, total, width=40):
+    if total > 0:
+        ratio = min(1.0, max(0.0, done / total))
+        filled = int(width * ratio)
+        bar = '#' * width if filled >= width else '#' * filled + '>' + '-' * (width - filled - 1)
+        return '[%s] %5.1f%%' % (bar, ratio * 100)
+    return '[%s]  ??.?%%' % ('?' * width)
+
+
+def _status(name, done, total, began, clock):
+    elapsed = max(clock() - began, 1e-6)
+    rate = done / elapsed
+    eta = (total - done) / rate if rate > 0 and total > done else 0.
+    return ('[Download %s] %s %8.1f/%8.1f MiB  %5.1f MiB/s  ETA %3.0fs'
+            % (name, _ascii_progress(done, total), done / 1024**2, total / 1024**2,
+               rate / 1024**2, eta))
 
 
 def verify_url(url, allowed_hosts):
@@ -112,11 +143,14 @@ def download(cache, name, spec, *, filename=None, allowed_hosts=None, max_second
             headers['Range'] = 'bytes=%d-' % start
         print('Downloading %s from upstream (attempt %d/3, %.1f/%.1f MiB)...' %
               (name, attempt + 1, start / 1024**2, size / 1024**2), flush=True)
+        _say('[Download %s] Target   : %s' % (name, path))
+        _say('[Download %s] URL      : %s' % (name, url))
         try:
             request = urllib.request.Request(url, headers=headers)
             check()
             with open_url(request, timeout=min(30., max(1., budget - (clock() - began)))) as response:
                 verify_url(response.geturl(), allowed_hosts)
+                _say('[Download %s] Resolved : %s' % (name, response.geturl()))
                 status = response.status
                 resume = status == 206
                 if resume:
@@ -142,9 +176,8 @@ def download(cache, name, spec, *, filename=None, allowed_hosts=None, max_second
                         if count > size:
                             raise ValueError('Support download exceeds pinned size')
                         output.write(chunk)
-                        if clock() - last >= 2:
-                            print('Downloading %s: %.1f/%.1f MiB (%.0f s)' %
-                                  (name, count / 1024**2, size / 1024**2, clock() - began), flush=True)
+                        if clock() - last >= 2 or count == size:
+                            _say(_status(name, count, size, began, clock))
                             last = clock()
                 if count != size:
                     raise http.client.IncompleteRead(b'', size - count)
@@ -154,6 +187,7 @@ def download(cache, name, spec, *, filename=None, allowed_hosts=None, max_second
                 raise ValueError(name + ' download hash or size mismatch')
             os.replace(partial, path)
             metadata.unlink(missing_ok=True)
+            _say('[Download %s] Complete : %s (%d bytes)' % (name, path, size))
             return path
         except Exception as exc:
             if isinstance(exc, ValueError):

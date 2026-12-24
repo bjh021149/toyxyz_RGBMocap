@@ -1,11 +1,43 @@
 from __future__ import annotations
 
 import shutil
+import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from .paths import MODELS
 from .storage import atomic_json, sha256
+
+
+def _say(message):
+    """Write one ASCII status line; stay silent when stdout is unavailable."""
+    stream = getattr(sys, 'stdout', None)
+    if stream is None:
+        return
+    try:
+        stream.write(message + '\n')
+        stream.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def _ascii_progress(done, total, width=40):
+    if total > 0:
+        ratio = min(1.0, max(0.0, done / total))
+        filled = int(width * ratio)
+        bar = '#' * width if filled >= width else '#' * filled + '>' + '-' * (width - filled - 1)
+        return '[%s] %5.1f%%' % (bar, ratio * 100)
+    return '[%s]  ??.?%%' % ('?' * width)
+
+
+def _model_status(key, done, total, began):
+    elapsed = max(time.monotonic() - began, 1e-6)
+    rate = done / elapsed
+    eta = (total - done) / rate if rate > 0 and total > done else 0.
+    return ('[Model %s] %s %8.1f/%8.1f MiB  %5.1f MiB/s  ETA %3.0fs'
+            % (key, _ascii_progress(done, total), done / 1024**2, total / 1024**2,
+               rate / 1024**2, eta))
 
 
 @dataclass(frozen=True)
@@ -397,10 +429,13 @@ def _receive_model(model, part, progress):
     key = model.key
     source = model.url
     def receive(response):
-        import time
+        began=time.monotonic()
         try:total=int(getattr(response,'headers',{}).get('Content-Length',0))
         except (TypeError,ValueError):total=0
-        current=0;last=time.monotonic()
+        current=0;last=began;logged=began
+        _say('[Model %s] Target   : %s' % (key, model.path))
+        _say('[Model %s] Page URL : %s' % (key, model.url))
+        _say('[Model %s] Source   : %s' % (key, source))
         if progress:progress('progress',current=0,total=total,message='Downloading '+model.name,unit='B')
         with part.open('wb') as output:
             for chunk in response.iter_content(8*1024*1024):
@@ -408,14 +443,20 @@ def _receive_model(model, part, progress):
                 now=time.monotonic()
                 if progress and (now-last>=.25 or current==total):
                     progress('progress',current=current,total=total,message='Downloading '+model.name,unit='B');last=now
+                if now-logged>=2 or current==total:
+                    _say(_model_status(key,current,total,began));logged=now
     try:
         if model.download_url:
             source = model.download_url
             with requests.get(source, stream=True, timeout=(30, 120)) as response:
                 response.raise_for_status()
+                _say('[Model %s] Resolved : %s' % (key, response.url))
                 receive(response)
             result = str(part)
         else:
+            _say('[Model %s] Target   : %s' % (key, model.path))
+            _say('[Model %s] Page URL : %s' % (key, model.url))
+            _say('[Model %s] Drive ID : %s' % (key, model.drive_id))
             options = {'timeout': (15, 45)} if key == CAMCALIB_KEY else {}
             result = gdown.download(id=model.drive_id, output=str(part), quiet=False, resume=True, **options)
     except gdown.exceptions.FileURLRetrievalError as error:
@@ -444,6 +485,7 @@ def _receive_model(model, part, progress):
         raise RuntimeError("The downloaded model checksum does not match: " + model.name)
     if key == "gvhmr" and checksum != "4fae7da2de388d5da3514cb27a2d003f364dacb280e9cf88972b710e589c6b91":
         raise RuntimeError("The GVHMR model file hash does not match.")
+    _say('[Model %s] Complete : %s (%d bytes)' % (key, model.path, part.stat().st_size))
     return source, checksum
 
 

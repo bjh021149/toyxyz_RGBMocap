@@ -42,6 +42,15 @@ def extract(archive_path,root,destination,select):
             count+=1
     if not count:raise ValueError('Support archive contained no expected files')
 
+def system_ffmpeg_folder():
+    """Preinstalled ffmpeg/ffprobe pair, used only when the pinned ZIP is absent."""
+    exe=shutil.which('ffmpeg.exe') or shutil.which('ffmpeg')
+    probe=shutil.which('ffprobe.exe') or shutil.which('ffprobe')
+    if not exe or not probe:return None
+    folder=Path(exe).resolve().parent
+    return folder if Path(probe).resolve().parent==folder else None
+
+
 def stage(destination,cache,lock):
     cache.mkdir(parents=True,exist_ok=True)
     native=ROOT/lock['correction']['path']
@@ -62,19 +71,28 @@ def stage(destination,cache,lock):
             f'     {cache / (blender_name + ".zip")}\n'
             '  4. Run install.cmd again. Setup will verify and reuse the ZIP.'
         ) from None
-    ffmpeg=download(cache,'ffmpeg-7.1.1',lock['ffmpeg'])
+    ffmpeg_name='ffmpeg-7.1.1'
+    pinned=cache/(ffmpeg_name+'.zip')
+    local_ffmpeg=system_ffmpeg_folder() if not valid(pinned,lock['ffmpeg']) else None
+    ffmpeg=None if local_ffmpeg else download(cache,ffmpeg_name,lock['ffmpeg'])
     out=destination/'runtime_character'; extract(blender,lock['blender']['archive_root'],out,lambda parts:bool(parts))
     if not (out/'blender.exe').is_file():raise ValueError('Blender executable missing in archive')
-    ffroot=destination/'ffmpeg-stage'; extract(ffmpeg,lock['ffmpeg']['archive_root'],ffroot,lambda p:bool(p) and (p[-1] in ('ffmpeg.exe','ffprobe.exe') or p[-1].lower() in ('license','license.txt','copying','readme.txt')))
     binout=destination/'tools/bin';binout.mkdir(parents=True)
-    for name in ('ffmpeg.exe','ffprobe.exe'):
-        matches=list(ffroot.rglob(name))
-        if len(matches)!=1:raise ValueError('Expected one '+name+' in archive')
-        shutil.copy2(matches[0],binout/name)
-    notices=binout/'notices';notices.mkdir()
-    for path in ffroot.rglob('*'):
-        if path.is_file() and path.name not in ('ffmpeg.exe','ffprobe.exe'):
-            shutil.copy2(path,notices/path.name)
+    if local_ffmpeg:
+        print('Using preinstalled ffmpeg from '+str(local_ffmpeg)+' (pinned ZIP not cached).',flush=True)
+        for path in local_ffmpeg.iterdir():
+            if path.is_file() and (path.suffix.lower()=='.dll' or path.name.lower() in ('ffmpeg.exe','ffprobe.exe')):
+                shutil.copy2(path,binout/path.name)
+    else:
+        ffroot=destination/'ffmpeg-stage'; extract(ffmpeg,lock['ffmpeg']['archive_root'],ffroot,lambda p:bool(p) and (p[-1] in ('ffmpeg.exe','ffprobe.exe') or p[-1].lower() in ('license','license.txt','copying','readme.txt')))
+        for name in ('ffmpeg.exe','ffprobe.exe'):
+            matches=list(ffroot.rglob(name))
+            if len(matches)!=1:raise ValueError('Expected one '+name+' in archive')
+            shutil.copy2(matches[0],binout/name)
+        notices=binout/'notices';notices.mkdir()
+        for path in ffroot.rglob('*'):
+            if path.is_file() and path.name not in ('ffmpeg.exe','ffprobe.exe'):
+                shutil.copy2(path,notices/path.name)
     target=destination/'third_party/KimodoMotionCorrection/bin';target.mkdir(parents=True)
     shutil.copy2(native,target/native.name)
     print('Upstream support archives verified and staged.',flush=True)
