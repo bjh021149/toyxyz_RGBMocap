@@ -11,6 +11,12 @@ order and saved state in sync in `mocap/workflow_jobs.py` and
 PromptHMR. Keep Qt viewport rendering in the preview helper. Do not introduce
 GUI dependencies into model workers or change their numerical defaults.
 
+## Lens input and split viewport
+
+- Follow [known lens parameters](USER_GUIDE.md#use-known-lens-parameters) for GVHMR, FlowHMR and ExMR. Check the clip dimensions and the selected take before changing calibration. Keep Auto when calibration is unknown. Use Reconstruct 3D after changes.
+- The GUI snapshots `RGB_MOCAP_MANUAL_LENS` for workers. An explicit JSON `null` selects Auto. A missing variable preserves saved settings. `mocap/manual_lens.py` validates the resolution and produces the camera matrix. Check `tracking.npz`, `camera.pt` and the FlowHMR `flow_placement.json` intrinsics when diagnosing a mismatch. Reconstruct all affected takes of a shared camera.
+- [Split view](USER_GUIDE.md#split-the-3d-viewport) shares playback and motion data. Each pane owns its camera controls and OpenGL renderers. Keep export and camera editing on the primary view. Test switching projects, playing retargeted characters and closing a split view with an active GL context. Run `tests/test_manual_lens.py` with offscreen Qt for input and layout checks.
+
 ## Shared camera adjustment
 
 **Adjust Camera** for ExMR, GVHMR and FlowHMR saves one optional placement at
@@ -179,7 +185,7 @@ input. Do not replace the YAML or invalidate motion to add this metadata.
 | GVHMR | Lower overall quality in those tests but sometimes better for unusual poses such as backflips. SMPL-X. | Fingers via optional HandFlow. HTD refines body motion; FootMR refines ankles. Both are separate from contact correction. |
 | MAMMA | Optional multi-view SMPL-X capture from two or more synchronized fixed cameras, without a fixed camera-count maximum. Practical capacity depends on RAM/VRAM. Not part of the single-video quality ranking. | Fingers included; separate setup and locked-head body assets. VGGT-Omega + GeoCalib or compatible manual calibration. |
 | PromptHMR | Multiple people reconstructed jointly from one video; can improve relative placement and interactions. Overall motion quality was lower than ExMR in our subjective tests. Fixed/moving-camera Windows paths, up to eight people; placement can still be wrong. | No finger tracking; fixed neutral fingers. Setup_PromptHMR.cmd; People defaults to 2, Interaction Prompt on. |
-| GEM-X | One fixed-camera video and one automatic primary person. Fast processing with relatively low overall motion quality in the project tests. Native77 SOMA at 30 fps for trims up to 60 seconds. | Body and fingers, foot and hand correction, native FBX/BVH and Blender export, and character retarget. [Setup_GEMX.cmd](models/GEMX.md#setup), then Model Manager. |
+| GEM-X | One fixed-camera video and one automatic or SAM-selected person. Fast processing with relatively low overall motion quality in the project tests. Native77 SOMA at 30 fps for trims up to 60 seconds. | Body and fingers, foot and hand correction, native FBX/BVH and Blender export, and character retarget. [Setup_GEMX.cmd](models/GEMX.md#setup), then Model Manager. |
 
 Start with the [model guide index](models/README.md), then [ExMR](models/EXMR.md), [FlowHMR](models/FLOWHMR.md), [GVHMR](models/GVHMR.md), [MAMMA](MAMMA.md), [PromptHMR](models/PROMPTHMR.md) or [GEM-X](models/GEMX.md) for exact setup and controls. The [user guide](USER_GUIDE.md#recorded-processing-time-and-vram) includes observed timings, conditions and VRAM; these are historical measurements, not minimum specifications. FlowHMR has a 5,000-frame per-take limit and available memory may require less. MAMMA retains its 4–1,800-frame common trim and eight-person limits; there is no fixed camera-count maximum. Four-column thumbnails are a layout, not admission control. Do not change numerical precision, temporal context or model settings merely to improve a benchmark.
 
@@ -231,7 +237,7 @@ service, model redistribution or every third-party asset is covered.
 | `Setup_PromptHMR.cmd` | Optional independent PromptHMR runtime | Same build tools, separate provider license review; MAMMA/SDF not required |
 | `Setup_FastCam.cmd` | Optional PromptHMR world optimization | Git on PATH and separate license acceptance. Can also be selected in PromptHMR setup. |
 | `Setup_GEMX.cmd` | Optional GEM-X Windows runtime | Reuses the pinned ExMR CPython and compatible CUDA DLLs, keeps its own inference packages, verifies CUDA. No compiler required. |
-| `Setup_SAM31.cmd` | Optional SAM 3.1 Find person tracker for ExMR, FlowHMR and GVHMR on Windows | Base ExMR profile, Git, internet, upstream terms review and NVIDIA CUDA with native bfloat16. Uses pinned wheels and a separate overlay. |
+| `Setup_SAM31.cmd` | Optional SAM 3.1 Find person tracker for ExMR, FlowHMR, GVHMR and GEM-X on Windows | Base ExMR profile, Git, internet, upstream terms review and NVIDIA CUDA with native bfloat16. Uses pinned wheels and a separate overlay. |
 | `Setup_MoSE3.cmd` | Optional MoSE3 source for FlowHMR object tracking | Git on PATH and the installed ExMR runtime. SAM 3.1 setup and Model Manager downloads are separate. |
 | `Setup_ViDiHand2.cmd` | Optional first-person tracking source | Installed FlowHMR profile, Git on PATH, Internet access for the source and working CUDA BF16 attention. Checkpoints are managed separately. |
 | `Setup_UnrealStream.cmd` | Optional sender for saved-motion streaming | Matching Win64 prebuilt sender and stock engine BuildId, or a supported installed engine and C++/Windows SDK tools for a local build. |
@@ -288,7 +294,7 @@ Model files are in `<installation>/models/` by default. To reuse a legitimate in
    `runtime_sam31/` overlay and tests native CUDA bfloat16 attention before
    activation. It uses the base ExMR Python and Torch. Keep the ExMR pins and
    the locked base runtime registry intact.
-2. In the app, choose ExMR, FlowHMR or GVHMR, then **SAM 3.1** next to
+2. In the app, choose ExMR, FlowHMR, GVHMR or GEM-X, then **SAM 3.1** next to
    **Find person**. Open **Model Manager** and use **Auto Download** on the
    optional SAM 3.1 row. For a manual import use the exact public Comfy-Org
    FP16 safetensors file in the [tracker guide](models/SAM31.md#setup).
@@ -315,10 +321,12 @@ separately and evict delivered output masks from both propagation directions.
 Resource Mode can offload tracker state and mask caches to CPU RAM. The SAM 3.1
 entry point retries a fast CUDA OOM once in a fresh ExMR process and publishes
 only the completed result. Preserve Resource Safety and retain OOM recovery
-when its limits are disabled. SAM 3.1 applies to offline discovery for the three
-listed models.
-MAMMA and PromptHMR keep their reconstruction trackers, GEM-X keeps its primary
-person detector.
+when its limits are disabled. SAM 3.1 applies to offline discovery for the four
+listed models. MAMMA and PromptHMR keep their reconstruction trackers.
+GEM-X Default uses YOLOX. In SAM mode, check one actor. Keep the 30 fps
+discovery clip separate from Native77 results. `mocap/gemx_tracking.py`
+validates the saved track and bypasses YOLOX and ByteTrack in the pinned
+worker. Preserve the observed mask, crop smoothing and single-actor output.
 See the [recorded checks](VALIDATION.md#sam-31-person-discovery-2026-11-10).
 
 ## Standard GUI workflow
@@ -546,7 +554,7 @@ for RIFE. MAMMA keeps a common 30 fps grid for mixed camera rates. See
 [the user guide](USER_GUIDE.md#rife-frame-interpolation).
 
 1. Select an AI Motion Model and prepare its models, then **File > Open Video** and optionally trim the Video track. Select MAMMA before opening multiple videos. New sessions start on the last offline model picked in the selector, otherwise ExMR.
-2. For ExMR, FlowHMR and GVHMR with multiple people, use **Find person** and check the desired rows; without it, automatic tracking selects one person and can switch identity on overlap. PromptHMR tracks people jointly during reconstruction; its People setting is a maximum count and Interaction Prompt is optional. MAMMA instead detects and matches people during reconstruction; Find person is hidden and its People setting controls the count. A checked row controls visibility and ExMR/FlowHMR/GVHMR processing targets; the selected row controls the current timeline and contact edits.
+2. For ExMR, FlowHMR and GVHMR with multiple people, use **Find person** and check the desired rows; without it, automatic tracking selects one person and can switch identity on overlap. GEM-X selects one person automatically by default. For explicit selection, choose **SAM 3.1**, run **Find person** and check one row. PromptHMR tracks people jointly during reconstruction; its People setting is a maximum count and Interaction Prompt is optional. MAMMA instead detects and matches people during reconstruction; Find person is hidden and its People setting controls the count. A checked row controls visibility and ExMR/FlowHMR/GVHMR processing targets; the selected row controls the current timeline and contact edits.
 3. Choose camera and processing settings, then **Reconstruct 3D**. Processing runs on a 30 fps working clip, without changing the original video. Progress and cancellation are in the app. **Prepare Preview** rebuilds previews from existing motion without rerunning inference.
 4. Review motion and contacts. **Enable Correction** selects corrected output; Foot defaults on and Hand off for new work. Flat Ground uses a common floor; Multi Level retains inferred contact heights and does not reconstruct terrain. Inspect automatic contacts; hand contacts represent support, not hanging/object tracking.
 5. Edit the fixed foot and hand tracks or expand **Body** to edit its 12 regions, then **Apply Correction**. Pending changes are not applied until then; stale corrected export is blocked. Applying also refreshes linked retargeted characters. Correction and preview do not require fresh AI inference.
@@ -700,6 +708,14 @@ reconstruction already contains the forward travel. When investigating a
 report, compare the original and corrected trajectories and record the selected
 camera mode. Use independently measured belt speed to assess speed accuracy.
 See [the sample previews and measurements](USER_GUIDE.md#treadmill-and-walking-pad-motion).
+
+### Movie Clip preview audio
+
+The **Audio** checkbox beside **Hide video** in the Movie Clip header defaults on and saves `preview_audio`
+in `config/local.json`. Off releases the Qt player and bypasses playback audio
+at all speeds. Unknown output channel layouts suspend audio away from 1x to
+avoid a native FFmpeg resampler failure (#162). Keep this preference out of
+projects and export. `preview_export_ui.py` uses `source_for_preview` independently.
 
 ### Preview-video export
 
@@ -1045,6 +1061,15 @@ builder offsets each armature action, keys take visibility and binds background
 cameras to timeline markers. Reuse identical video files and keep paths relative
 to the bundle. When enabled, the leading T-pose occupies one shared frame.
 
+For ordinary Blender exports, propagate `include_body_mesh` through
+`workflow_jobs.export_row`. An absent key keeps SMPL meshes off and native
+SOMA meshes on. `blend_surface.py` streams the selected SMPL-H vertices,
+evaluated SMPL-X preview or native SOMA vertices to relative PC2 caches.
+Apply shared placement once before converting to Z-up. The editable rig and
+baked surface are independent. Start the mesh on the first motion sample
+(SMPL frame 0 plus offset and any lead-in, native SOMA frame 1 plus offset).
+Check both visibility and evaluated coordinates after reopening the bundle.
+
 `blend_multicam_export.py` adapts PR #18's full-scene pipeline: current checked
 MAMMA people/takes, full selected SMPL-X LBS surfaces streamed one frame at a
 time into PC2, source skeleton FBX, saved fixed calibration and working videos.
@@ -1078,10 +1103,13 @@ Qt palette, fonts, widget styles, and timeline geometry when the user clicks
 
 ## Character retargeting and export
 
-- **File > Import Character...** accepts Mixamo-style FBX, VRM and PMX, and adds the character in rest pose below people. Up to eight characters per project are supported.
+- **File > Import Character...** accepts Mixamo- or Unreal Mannequin-named FBX, VRM and PMX, and adds the character in rest pose below people. Up to eight characters per project are supported.
 - Right-click the character and choose **Retarget > [source person]**. Review via timeline; row checkboxes control visibility. Custom bone mapping is not implemented. Unsupported or incomplete mappings must not be silently relabeled.
 - GUI retargeting bakes a take's smoothed Track Face coefficients and matching relative vertex deltas into its optional `preview-face.npz`. The character GPU pass applies those deltas before bone skinning. PMX uses the same mapping for viewport, FBX and VMD face output. The VMD writer samples face and body on the same 30 fps clock and writes only unambiguous native morph names that fit the CP932 field. Older takes and characters without compatible face data can still play body motion. Rerun **Retarget** after updating Track Face or its neutral frame.
 - Use the independent PMX eye bones' rest axes to apply bounded rotations from the tracked look coefficients. Existing directional ARKit morphs drive their matching channels. Generate eye curves in the preview or face export process while keeping the saved body bake independent of face tracking.
+- `mapping.fbx_roles` resolves FBX rigs by Mixamo names, or by UE4/UE5 Mannequin names without case. The Unreal torso roles take the first, middle and last bone between `pelvis` and the clavicles; a two-bone torso gives Spine and Spine1 its lower bone, and the SMPL-family pipeline rejects that rig. Unreal fingers map `*_01` to `*_03` and skip metacarpals. The FBX `kind` stays `mixamo` so saved characters keep their file names.
+- For GEM-X, `gemx_retarget.rest_swings` aligns the mapped bind segments before applying the captured rotation. Final finger segments inherit the preceding correction. A wrist without a mapped middle finger inherits the forearm correction. Verify both A- and T-pose targets.
+- FlowHMR SOMA-X uses the separate `flow_fps is not None` path in `blender_soma.py`. Preserve its hand offsets, signed limb axes, PMX knee handling and camera placement. Both Native77 paths accept two-spine Unreal rigs. The SMPL pipeline requires three distinct spine roles.
 - Standard SMPL-family retargeting computes clavicle motion relative to the chest in `mocap/retarget/calibration.py`. The rig-based A-pose correction measures the source and target rest geometry once per take. For PMX A-pose rigs, compute the clavicle lift and elevation gain once from the source and target rest geometry. Apply the same calibration throughout the clip while transferring the captured chest-relative rotation. Keep the target bind and source caches intact. Verify a T-pose, an A-pose, a torso rotation and an asymmetric shrug. Rerun **Retarget** to update existing baked characters.
 - The PMX importer accepts `上半身3` or the supported full-width aliases for the middle slot when the actual hierarchy places that bone directly between `上半身` and `上半身2`. Preserve native names and the three-slot torso mapping.
 - The SMPL-family PMX pipeline initializes the pelvis in the captured pelvis orientation before solving contacts. The PMX pelvis and first torso bone can be siblings with nearly coincident pivots, so their position difference is unreliable as a pelvis axis. Use the same pelvis rotation when preserving the hip joint positions during characterization. Verify a standing pose, a jump and a landing with correction enabled, plus a take without foot contacts. Measure the baked foot mesh against the source floor and confirm the source contact timings.

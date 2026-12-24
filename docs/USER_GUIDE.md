@@ -24,7 +24,7 @@ runtime. It offers optional arm IK and native skeleton FBX. [ViDiHand2 guide](FI
 ## Character retargeting
 
 Transfer a reconstructed person's motion to a character without running AI
-inference again. Supported targets are **Mixamo FBX**, **VRM** and **PMX** humanoids. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files.
+inference again. Supported targets are **Mixamo FBX**, **Unreal Mannequin FBX** (UE4 or UE5 bone names such as `pelvis`, `spine_01` and `upperarm_l`), **VRM** and **PMX** humanoids. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files.
 
 1. Prepare the source person's motion and apply any contact edits.
 2. Choose **File > Import Character...** and select the character file. It appears
@@ -59,7 +59,11 @@ aligns the clavicle reference using the upper-arm and clavicle angles of
 both rigs. Targets closer to a T-pose receive less or no adjustment. After
 updating, run **Retarget** again to apply the change to a saved character.
 GEM-X Native77 follows the tracked shoulder segment on either rest pose
-and uses the character's original clavicle length.
+and uses the character's original clavicle length. GEM-X aligns limb, spine,
+neck and finger directions to the captured skeleton. Run **Retarget** again
+to update existing bakes. For an Unreal rig with only two spine bones,
+use GEM-X or FlowHMR with SOMA-X. SMPL-based sources require at least
+three distinct spine bones.
 
 Retargeting uses the selected source motion and its applied contact timings.
 **Apply Correction** also refreshes characters linked to the corrected source,
@@ -260,7 +264,7 @@ run installation inside the app.
 
 After the base install, close RGB MoCap and run `Setup_SAM31.cmd`. This setup
 reuses ExMR's Python and CUDA runtime and requires native NVIDIA CUDA bfloat16
-support. Reopen the app, select ExMR, FlowHMR or GVHMR and choose **SAM 3.1**
+support. Reopen the app, select ExMR, FlowHMR, GVHMR or GEM-X and choose **SAM 3.1**
 next to **Find person**. In **Model Manager**, use **Auto Download** on
 **SAM 3.1 Person Tracking (Optional)** or import the supported checkpoint.
 The base install and updater leave this optional setup for you to run.
@@ -646,7 +650,9 @@ For ExMR, FlowHMR and GVHMR:
    the source audio begins earlier or continues after the last video frame.
 3. Use **Model Manager** to prepare the selected model's files.
 4. For ExMR/FlowHMR/GVHMR with several people, use **Find person** and check
-   who to reconstruct. MAMMA/PromptHMR track people during reconstruction.
+   who to reconstruct. For GEM-X, keep **Default** for automatic selection or
+   choose **SAM 3.1**, click **Find person** and check one person.
+   MAMMA/PromptHMR track people during reconstruction.
 5. Click **Reconstruct 3D**. Review the video, mesh and **Bone Overlay** together.
 6. Adjust correction settings or contact timings, then click **Apply Correction**.
 7. **File → Export...** saves the displayed, applied animation.
@@ -797,11 +803,13 @@ runtime is not installed. Opening a project restores its saved model. **Prepare 
 | **GVHMR** | Lowest overall quality in our tests, but sometimes better for unusual poses such as backflips. | Optional **HandFlow**; not inferred by GVHMR itself. |
 | **MAMMA** | Multi-view capture of human motion and interactions. Needs separate setup and overlapping synchronized views; outside the quality ranking above. | Included. |
 | **PromptHMR** | Can improve relative placement and interactions between multiple people in one video. Fixed Camera is the default; Moving Camera needs optional camera setup. Overall motion quality was lower than ExMR in our subjective tests; contacts and depth can still be wrong. | No finger tracking; fixed neutral pose. |
-| **GEM-X** | Fast processing with relatively low overall motion quality in our tests. One fixed-camera video and one automatically selected primary person. | Included. |
+| **GEM-X** | Fast processing with relatively low overall motion quality in our tests. One fixed-camera video and one automatic or SAM-selected person. | Included. |
 | **ViDiHand2** (experimental) | One first-person video. Camera-driven head motion and optional shoulder/elbow IK. | Included. |
 
 All six full-body workflows support contact correction and portable Blender bundles.
 ExMR, FlowHMR and GVHMR offer **Find person** for explicit people selection.
+In [GEM-X](models/GEMX.md#select-a-person-with-sam-31), choose **SAM 3.1** to show
+**Find person**. Check one person after tracking and click **Reconstruct 3D**.
 The tracker selector defaults to **Default**. Choose **SAM 3.1** to use a text
 prompt and optional markers on the displayed video frame. See the
 [SAM 3.1 setup and workflow](models/SAM31.md).
@@ -1370,7 +1378,7 @@ changing them. With both off, the result is the same as Body Contact alone.
 
 | Control | Function |
 | --- | --- |
-| **Find person** | For ExMR, FlowHMR and GVHMR, choose **Default** or [SAM 3.1](models/SAM31.md#track-people) and run discovery. Check the People rows you want to reconstruct. Without discovery, automatic tracking selects one person and may switch identity during overlap. MAMMA and PromptHMR track people during reconstruction and hide this button. |
+| **Find person** | For ExMR, FlowHMR and GVHMR, choose **Default** or [SAM 3.1](models/SAM31.md#track-people) and run discovery. Check the People rows you want to reconstruct. Without discovery, automatic tracking selects one person and may switch identity during overlap. GEM-X shows this button for SAM 3.1 and reconstructs one checked person. MAMMA and PromptHMR track people during reconstruction and hide this button. |
 | **People checkboxes / selected row** | Checked rows control visibility and ExMR/FlowHMR/GVHMR reconstruction targets. MAMMA/PromptHMR reconstruct their detected/requested people together. The selected row controls timeline and contact editing. |
 | **Character checkboxes / selected row** | Show or hide imported characters independently of source people. Select a character to export it; right-click it for Retarget, Export Character or Remove Character. |
 | **People → ?** | Open instructions for people selection, names, colors and takes. The list footer shows only current status or warnings. |
@@ -1378,13 +1386,14 @@ changing them. With both off, the result is the same as Body Contact alone.
 | **Take selector** | Switch between a person's saved frame ranges. Each row shows whether the chosen motion result is ready or needs work. Long tracking gaps can create separate takes, and reconstructing a different trim can save an overlapping range. |
 | **Overlays / Bone Overlay** | Show video observations / source export bones. Bone Overlay is drawn above source meshes and imported characters. Display only. |
 | **Pixelate / Hide video** | Display only. Pixelate uses adjustable blocks in the Movie Clip, Camera Preview and source thumbnails. Hide video shows a notice and removes the thumbnails. The display choice is remembered locally. |
+| **Audio** | Use **Audio** next to **Hide video** in the Movie Clip header to toggle preview sound (on by default). MAMMA uses the selected camera. Turn this off before playback if changing speed causes a crash. The app remembers this choice locally. Export Preview still includes available source audio. |
 | **View direction / Frame All** | Choose a camera direction / fit visible people in the 3D view. Left drag orbits, middle/right drag pans, wheel zooms. |
 | **Floor Grid / Correction Floor** | Show the gray zero-height reference grid / orange correction floor preview. Neither applies correction. |
 | **Motion Path / Follow Actor** | Show the person's path / move the viewing camera with the person. |
 | **Lock** | Show active hand and foot contacts as horizontal discs in timeline colors. Hand discs are at palm height. [Body Contact](#body-contact) uses red points and discs on the correction floor. This control only changes the display. |
 | **Name** | Show list names above visible people and imported characters. Text stays upright and the same screen size as you move the camera. Rename a person from the list's right-click menu. |
 | **Timeline ruler / blue frame box** | Click or drag to seek. Track editing does not seek. Wheel zooms; middle drag or Shift+wheel pans. |
-| **Playback / frame number / speed** | Space plays/pauses; arrows step one frame, Shift+arrows one second. Enter a frame number to jump. Playback plays the video's audio when available. MAMMA uses the selected camera's audio. Playback speed affects preview only. |
+| **Playback / frame number / speed** | Press Space to play or pause. Use the arrows to step one frame or Shift+arrows to step one second. Enter a frame number to jump. Playback speed affects preview only. |
 | **Loop** | Repeat the trimmed clip by default. Turn Loop off to play once and hold the last frame. Press Play after it stops to restart the clip. |
 | **Trim shortcuts** | `[` sets the start at the current frame. `]` sets the inclusive end. `Alt+[` and `Alt+]` reset their respective edges to the first or last frame on the timeline. |
 | **Timeline Frame All / Reset Trim** | Fit the full timeline / restore the full clip range. |
@@ -1613,6 +1622,15 @@ For SMPL-based motion, choose **Blender project + video (.blend)** under
   video as playback moves between intervals. Identical clips share one
   exported video file. Keep the video files beside the `.blend`.
 
+**Include Body Mesh** adds an animated body for each selected take, using the
+same result and applied corrections as the preview. It defaults off for SMPL-H
+and SMPL-X and on for FlowHMR SOMA-X and GEM-X. Uncheck it to save disk space.
+MAMMA whole-scene exports always include meshes.
+
+Blender reads the animation from relative `.pc2` files. Move the entire folder
+with its subfolders. Editing the reference skeleton leaves the baked mesh
+unchanged. If you add a leading T-pose, the mesh appears when motion starts.
+
 Each layout creates new folders and adds a number if a folder already exists.
 Apply pending corrections or prepare a stale preview before exporting.
 
@@ -1643,8 +1661,8 @@ T-pose for the rest pose and optional leading frame. BVH uses the
 **Generic / Blender** profile and the native rest pose for its optional leading frame.
 
 The native bundle opens in the **SOMA Motion** scene with an editable 77-bone
-reference rig and a separate baked mesh. **Input Video** is a synchronized
-video scene. Keep the `.blend`, `surface.pc2` and `video.mp4` together. The
+reference rig and an optional baked mesh. **Input Video** is a synchronized
+video scene. Keep any exported `surface.pc2` beside its `video.mp4`. The
 selected applied correction is included, and the rig's animation is keyed on
 bones. Edits to the rig leave the baked surface as exported.
 
@@ -1789,6 +1807,38 @@ contact correction and FBX/BVH animation retain their original values. With the 
 off, FlowHMR retains its saved VGGT tracking and ExMR its saved SimpleVO
 tracking without this additional operation. Failures keep the original camera
 and display a notice.
+
+### Split the 3D viewport
+
+Click the split rectangle in the **3D Viewport** header. Both panes show
+the same frame. Use the menu above each pane to choose a direction. Drag
+with the left mouse button to orbit, drag with the middle or right button
+to pan, and use the wheel to zoom. Drag the divider to change the widths.
+
+Double-click a pane to frame that view, or use **Frame All** for both.
+**Camera Preview** is available on the left. Click the split button again
+to keep just the left view. Splitting the view does not change the motion,
+retargeting, or exported camera. Preview export uses the primary view.
+
+### Use known lens parameters
+
+Leave manual input off unless you know the calibration for the displayed
+video. With **GVHMR**, **FlowHMR** or **ExMR** selected, open the video and
+click the lens icon to the right of **Adjust Camera**.
+
+1. Check **Use manual lens parameters**. Enter **Focal length (f)** in pixels.
+   A lens marking in millimeters cannot be entered directly.
+2. Check **Principal point X (cx)** and **Principal point Y (cy)**. The origin
+   is the top-left corner. For a centered 1080 × 1920 frame, use 540 and 960.
+   Enter numbers only. The **px** labels appear outside the input fields.
+3. Click **OK**, then **Reconstruct 3D**. Use **Reset to Auto**, **OK** and
+   **Reconstruct 3D** to restore the usual automatic settings.
+
+Use calibration for the displayed crop, rotation and resolution. The values
+assume square pixels and one focal length for the entire clip. Camera movement
+is supported. Avoid this override for zooms or changing digital crops. In a
+shared scene, reconstruct all affected people with the same calibration.
+**Apply Correction** and **Prepare Preview** alone do not apply a new lens.
 
 ### Adjust the camera and motion together
 

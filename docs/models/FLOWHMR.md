@@ -113,11 +113,16 @@ It works in both Automatic and Low Memory. Low Memory adds CPU block offload
 while keeping the chosen VGGT inference mode.
 [Camera-stage VRAM with OPT on and off](../PERFORMANCE.md#vggt-camera-memory-with-opt)
 
-Moving-camera SAM features and scene placement share one calibration built from
+By default, moving-camera SAM features and scene placement share a calibration built from
 the median of valid intrinsics from the selected VGGT model at the original video resolution. The
 motion model uses relative camera rotations. The viewport and Blender camera
 can show an estimated translation path, whose monocular scale is approximate.
-Static Camera keeps the focal estimate from the image dimensions.
+Static Camera defaults to a focal estimate from the image dimensions.
+
+For either mode, [known lens parameters](../USER_GUIDE.md#use-known-lens-parameters)
+override the intrinsics used for SAM features and scene placement. Moving
+mode still needs VGGT to estimate the camera path. Reconstruct again when
+switching between manual and automatic calibration.
 
 After reconstruction, **Adjust Camera** below **Camera / Sampling** moves and
 rotates the saved camera and all reconstructed people together against the world
@@ -229,7 +234,16 @@ used another 2.13 GiB of allocated VRAM. These are one-PC observations.
    [retarget an imported character](../USER_GUIDE.md#character-retargeting).
 
 The working clip defaults to 30 fps. [Original FPS](../USER_GUIDE.md#motion-fps)
-uses constant source rates up to 120 fps. **Every Frame** estimates the camera
+uses constant source rates up to 120 fps. Both SMPL-H and SOMA-X use the
+model's 30 fps training rate to decode horizontal root movement. Original
+FPS preserves the input frame count and timing for playback, correction and
+export. This reduces foot sliding even when Motion Correction is off.
+
+For an older Original FPS result, run **Reconstruct 3D** again to apply
+the fix. Opening a saved project keeps the existing motion. The default
+30 fps inference cache remains compatible.
+
+**Every Frame** estimates the camera
 at every working frame. **Auto** may estimate fewer frames and interpolate.
 The app supports up to **5,000 frames per take** (about 166.7 seconds at 30 fps
 or 41.7 seconds at 120 fps). Available memory may require a shorter take.

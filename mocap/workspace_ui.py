@@ -208,10 +208,8 @@ def build_workspace(w):
         frame = 2 * video_panel.frameWidth()
         preview_width = max(w.video_view.minimumWidth(), footer_width)
         width = w.people_panel.minimumWidth() + movie.layout().spacing() + preview_width + frame
-        video_panel.setMinimumWidth(width)
+        video_panel.setMinimumWidth(max(width, video_header.minimumSize().width() + frame))
 
-    w.movie_footer.minimum_width_changed.connect(fit_movie_width)
-    fit_movie_width(w.movie_footer.minimumWidth())
     w.fps_label = QLabel("No clip loaded")
     w.fps_label.setObjectName("muted")
     w.fps_label.setMinimumWidth(0)
@@ -267,9 +265,21 @@ def build_workspace(w):
     video_header.addWidget(w.video_pixelate)
     video_header.addWidget(w.video_block_size)
     video_header.addWidget(w.video_hidden)
+    from .local_choices import saved
+    w.preview_audio_enabled = QCheckBox("Audio")
+    w.preview_audio_enabled.setChecked(saved('preview_audio') is not False)
+    w.preview_audio_enabled.setToolTip(tooltip_text(
+        "Play source audio during preview. Turn off to bypass audio playback if changing speed causes problems. "
+        "Export Preview keeps the source audio."))
+    w.preview_audio_enabled.toggled.connect(w.preview_audio_changed)
+    video_header.addWidget(w.preview_audio_enabled)
+    w.movie_footer.minimum_width_changed.connect(fit_movie_width)
+    fit_movie_width(w.movie_footer.minimumWidth())
     from PySide6.QtWidgets import QStackedWidget
     camera_stack=QStackedWidget()
-    motion_panel, motion_header = editor("3D Viewport", camera_stack)
+    from .split_view import Viewports
+    w.viewports = Viewports(camera_stack, w.motion_view)
+    motion_panel, motion_header = editor("3D Viewport", w.viewports)
     w.viewport_fps_label = QLabel()
     w.viewport_fps_label.setObjectName("muted")
     w.viewport_fps_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -306,7 +316,9 @@ def build_workspace(w):
         w.view_choice.blockSignals(False)
     w.motion_view.view_changed.connect(view_changed)
     motion_header.addWidget(w.view_choice)
-    frame_view = button("Frame All", lambda:w.camera_tools.canvas.reset_view() if w.camera_tools.preview() else w.motion_view.frame_all(), motion_header)
+    w.viewports.add_controls(motion_header, w.view_choice,
+                             (w.bone_overlay, w.mano_overlay, w.face_overlay))
+    frame_view = button("Frame All", lambda:w.viewports.frame_all(w.camera_tools), motion_header)
     frame_view.setToolTip('Fit all visible people in the 3D view.')
     w.viewport_footer = QWidget()
     w.viewport_footer.setObjectName("editorHeader")
@@ -378,6 +390,7 @@ def build_workspace(w):
         "[ / ]: set the start / inclusive end at the current frame.\n"
         "Alt+[ / Alt+]: reset the start / end to the original clip edge.\n"
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
+        "Use Audio in the Movie Clip header to toggle preview sound.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
         "For the selected person, only enabled Motion Correction tracks are shown.\n"
         "Expand Options to edit the frame ranges of enabled correction options.\n"
@@ -934,7 +947,7 @@ def build_workspace(w):
             action.triggered.connect(lambda _checked=False, p=path: w.open_project_file(str(p/'project.json')))
     w.recent_projects_menu.aboutToShow.connect(refresh_recent_projects)
     w.import_character_action=file_menu.addAction('Import Character...',w.choose_character)
-    w.import_character_action.setToolTip('Import a Mixamo FBX, VRM or PMX humanoid. Right-click its People row to retarget a source person.')
+    w.import_character_action.setToolTip('Import a Mixamo or Unreal Mannequin FBX, VRM or PMX humanoid. Right-click its People row to retarget a source person.')
     w.save_project_action = file_menu.addAction('Save Project As...', w.save_project_as)
     w.save_project_action.setShortcut('Ctrl+Shift+S')
     w.save_project_action.setToolTip(tooltip_text('Save a separate project folder with a new name and location, including its video, motion and settings. Continue working in the saved copy.'))

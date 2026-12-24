@@ -582,6 +582,8 @@ class ModelsDialog(QDialog):
         if self.inventory_tab:
             return []
         excluded = {'sam31_people', 'rife49', *MOSE3_KEYS}
+        if self.tool.key == 'gemx' and self.window.people_tracker.currentData() == 'sam31':
+            excluded.add('gemx_detector')
         if self.tool.key == 'flowhmr' and not self.window.soma_active():
             excluded.update(('gemx_soma_neutral','gemx_soma_rig'))
         if self.tool.key == 'flowhmr' and not self.window.flow_hamer.isChecked():
@@ -722,7 +724,6 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         self.task_timer.setInterval(500)
         self.task_timer.timeout.connect(self.update_task_progress)
         # Initialize the same model-specific visibility used on selector changes.
-        # Otherwise the empty GVHMR stack reserves the FlowHMR page height.
         self.select_model()
         self._reset_starting_settings = False
         self.apply_default_settings()
@@ -755,6 +756,10 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         stages = tool.stages(self.htd_refine.isChecked(), self.footmr_refine.isChecked(), handflow=self.handflow_refine.isChecked())
         from .models import STAGE_REQUIREMENTS, BY_KEY
         required = {key for stage in stages for key in STAGE_REQUIREMENTS.get(stage, ())}
+        if tool.key == 'gemx' and self.people_tracker.currentData() == 'sam31':
+            required.discard('gemx_detector')
+            if self.people_root is None and not self.gemx_saved_track():
+                required.add('sam31_people')
         if self.flow_hamer.isChecked():
             for checkbox in (self.fast_sam,self.flow_hand_stride4):
                 blocked=checkbox.blockSignals(True);checkbox.setChecked(True);checkbox.blockSignals(blocked)
@@ -908,7 +913,6 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
             if self.model_pages.widget(index).property("motion_tool") == tool.key:
                 self.model_pages.setCurrentIndex(index)
                 break
-        self.model_pages.setVisible(tool.key != 'gvhmr')
         self.htd_refine.setVisible(bool(tool.refinement))
         self.refine_description.setVisible(bool(tool.refinement))
         self.footmr_refine.setVisible(tool.key == "gvhmr")
@@ -1053,6 +1057,7 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
             self.motion_view.auto_fit = True
             self.clear_first_person_calibration()
             self.video_path, self.project, self.info = path, None, None
+            self.manual_lens = self.lens_size = None
             self._restore_arm_lengths_for=None
             self.restore_arm_lengths()
             self._rife_source_fps = 0
@@ -1087,6 +1092,7 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         self.slider.set_media(self.info["fps"] if self.info else info["fps"])
         if self.project is None and not self._workspace_video_reference:
             self.info = info
+            self.lens_size = (info['width'], info['height'])
             self._rife_source_fps = info['fps']
             self.slider.setRange(0, max(0, info["frames"] - 1))
             self.source_offset, self.source_end = 0.0, info["duration"]
@@ -1142,16 +1148,28 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
             self.status.setText(str(error))
             return False
         manifest = json.loads((project / "project.json").read_text(encoding="utf-8"))
+        # Changing the preview row in one GEM-X discovery is not a new input.
+        # Keep the user's pending reconstruction settings across that switch.
+        from .people_store import root_for as people_root_for
+        preview_trim = None
+        if (keep_current_options and manifest.get('gemx_discovery') and manifest.get('person_preview')
+                and manifest.get('pipeline', {}).get('model') == 'gemx'
+                and people_root_for(project, manifest) == self.people_root):
+            preview_trim = (self.slider.clip_in, self.slider.clip_out)
         self._rife_source_fps = float(manifest.get('source', {}).get('fps') or 0)
-        self.set_motion_fps(manifest.get('fps_mode', 'default'))
-        self.rife_interpolation.setChecked(bool(manifest.get('interpolation')))
+        if preview_trim is None:
+            self.set_motion_fps(manifest.get('fps_mode', 'default'))
+            self.rife_interpolation.setChecked(bool(manifest.get('interpolation')))
         if manifest.get('pipeline',{}).get('model')=='prompthmr':
             group=(project/manifest.get('people_root','.')).resolve()
             if (group/'prompthmr_pending.json').exists():
                 self.status.setText('PromptHMR publication is incomplete. Reconstruct again; previous projects were preserved.');return False
             self.restore_prompthmr_options(manifest.get('prompthmr_options',{}))
         if manifest.get('pipeline',{}).get('model')=='gemx':
-            self.restore_gemx_options(manifest.get('gemx_options',{}))
+            if 'gemx_options' in manifest:
+                self.restore_gemx_options(manifest['gemx_options'])
+            if preview_trim is None:
+                self.restore_gemx_tracker(project, manifest)
         if manifest.get('pipeline',{}).get('model')=='mamma':
             group=(project/manifest.get('people_root','.')).resolve()
             if (group/'mamma_pending.json').exists():
@@ -1239,6 +1257,8 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         self.slider.options_toggle.setChecked(any(self.option_rows_enabled()))
         self.active_result = self.selected_result()
         self.video_path = source_video(project, manifest)
+        self.lens_size = (manifest['width'], manifest['height'])
+        self.manual_lens = manifest.get('manual_lens')
         self.video_readable = False
         fps = manifest.get("fps", 30)
         self.info = {"fps": fps, "frames": manifest["frames"], "duration": manifest["frames"] / fps}
@@ -1250,7 +1270,10 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
             self.video_view.open(select_preview(project), (manifest["width"], manifest["height"]))
         self.slider.setRange(0, manifest["frames"] - 1)
         self.filename.setText(f"{self.video_path.name}  ·  Project loaded  ·  {manifest['frames']} frames")
-        self.slider.reset_trim()
+        if preview_trim is None:
+            self.slider.reset_trim()
+        else:
+            self.slider.set_clip(*preview_trim)
         self.clip_changed(self.slider.clip_in, self.slider.clip_out)
         self.refresh_results()
         self.seek(0)
@@ -1387,16 +1410,38 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
             self.set_playback_indicator(True)
             self.start_preview_audio()
 
+    def preview_audio_changed(self, enabled):
+        from .resource_safety import update
+        if not enabled:
+            self.release_preview_audio()
+        elif self.timer.isActive() and self.info:
+            self.start_preview_audio()
+        try:
+            update({'preview_audio': enabled})
+        except (OSError, ValueError) as error:
+            self.log.append('Could not save preview audio preference: ' + str(error))
+
+    def release_preview_audio(self):
+        if self.preview_audio is not None:
+            self.preview_audio.close()
+            self.preview_audio.deleteLater()
+            self.preview_audio = None
+
     def start_preview_audio(self):
+        if not self.preview_audio_enabled.isChecked():
+            return
         from .preview_audio import PreviewAudio, source_for_preview
         try:
             path, start = source_for_preview(self)
             if path is None:
+                self.release_preview_audio()
                 return
             if self.preview_audio is None:
                 self.preview_audio = PreviewAudio(self)
-            self.preview_audio.start(path, start, self.play_anchor / self.info['fps'], self.play_speed.currentData())
+                self.preview_audio.unavailable.connect(self.log.append)
+            self.preview_audio.start(path, start, self.slider.value() / self.info['fps'], self.play_speed.currentData())
         except (ImportError, OSError, RuntimeError, ValueError, KeyError) as error:
+            self.release_preview_audio()
             self.log.append('Preview audio unavailable: ' + str(error))
 
     def next_frame(self):
@@ -1433,11 +1478,12 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         self.close_face_playback()
         self._stream_timer.stop()
         self.close_stream()
+        if hasattr(self, 'viewports'):
+            self.viewports.release()
         if hasattr(self,'camera_tools'):self.camera_tools.close()
         self.shutdown_mamma()
         self.stop_playback()
-        if self.preview_audio is not None:
-            self.preview_audio.close()
+        self.release_preview_audio()
         if hasattr(self,'character_loader'):
             self.character_loader.close();self.character_assets.clear()
         self.scene_loader.stop()
@@ -1744,6 +1790,8 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         if self.busy:
             return
         jobs=list(jobs)
+        from .manual_lens import MODELS
+        self.job_lens = self.manual_lens if self.model_choice.currentData() in MODELS else None
         from .resource_safety import message
         self._job_resource_safety=self.resource_safety.isChecked()
         self.log.append(message(self._job_resource_safety))
@@ -1952,6 +2000,8 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         self.process.setWorkingDirectory(str(ROOT))
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONIOENCODING", "utf-8")
+        from .manual_lens import ENV
+        environment.insert(ENV, json.dumps(self.job_lens))
         environment.insert("PYTHONUNBUFFERED", "1")
         environment.insert("RGB_MOCAP_COMPUTE_MODE", self.compute_mode.currentData())
         environment.insert('RGB_MOCAP_RESOURCE_SAFETY','1' if self._job_resource_safety else '0')

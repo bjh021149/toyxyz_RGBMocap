@@ -194,7 +194,7 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Reconstruct one or several people and preview the body mesh and animation bones.
 - Edit foot, hand and body contact timing, including applying or clearing a whole track. The timeline shows enabled correction tracks. Stay in Place and Hand Floor Guard can each be limited to selected frames. See [Motion Correction](docs/USER_GUIDE.md#motion-correction).
 - Reduce finger jitter in corrected ExMR, MAMMA and GVHMR with HandFlow using [Finger Smoothing](docs/USER_GUIDE.md#finger-smoothing).
-- Retarget motion to Mixamo FBX, VRM and PMX humanoid characters. PMX VMD supports [experimental Foot IK and Center root motion](docs/USER_GUIDE.md#character-retargeting).
+- Retarget motion to Mixamo FBX, Unreal Mannequin FBX, VRM and PMX humanoid characters. PMX VMD supports [experimental Foot IK and Center root motion](docs/USER_GUIDE.md#character-retargeting).
 - Export source animation as FBX or BVH (Generic/Blender or 3ds Max Biped), with FBX A/T reference poses, an optional leading reference frame, per-person origin placement and symmetrical rest pose; export characters as FBX with or without meshes,
   or PMX character motion as VMD for MMD.
 - Export portable Blender projects with source animation, video and saved cameras; MAMMA can include animated body meshes and every camera.
@@ -205,6 +205,8 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Preview and correct GEM-X's native SOMA motion, retarget to humanoid characters, and export the Native77 skeleton as FBX or BVH. The Blender bundle includes the evaluated surface and input video.
 - Save side-by-side input video and the current 3D viewport as MP4 with **File > Export Preview...** (offline models).
 - **Pixelate / Hide video** obscures on-screen previews and source thumbnails. Tracking, reconstruction and **Export Preview** use unobscured video. [Preview controls](docs/USER_GUIDE.md#people-preview-and-navigation)
+- Use [two independent 3D views](docs/USER_GUIDE.md#split-the-3d-viewport) to check one motion from different angles on the same timeline.
+- For GVHMR, FlowHMR and ExMR, enter [known lens parameters](docs/USER_GUIDE.md#use-known-lens-parameters) before reconstruction or leave automatic calibration enabled.
 - Inspect source-video/bone alignment in Camera Preview and display saved cameras in 3D, with optional background rotation refinement for FlowHMR/ExMR.
 - Capture hands and camera-driven head motion from first-person video with ViDiHand2. Preview MANO hands, optionally fit arms with IK, and export the first-person skeleton as FBX. [ViDiHand2 guide](docs/FIRST_PERSON_ARMS.md)
 - Save projects with separate results for each AI model.
@@ -224,6 +226,8 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 2. For ExMR, FlowHMR or GVHMR, optionally use **Find person** to select people.
    Choose **Default** or use [SAM 3.1](docs/models/SAM31.md#track-people) for
    text prompts and click selection.
+   For [GEM-X](docs/models/GEMX.md#select-a-person-with-sam-31), keep **Default**
+   for automatic selection or choose **SAM 3.1**, run **Find person** and check one person.
    PromptHMR tracks people together during reconstruction.
    MAMMA detects people during reconstruction; keep **VGGT-Omega + GeoCalib (Automatic)** and
    enter an approximate **Reference Height (m)**, or import camera calibration.
